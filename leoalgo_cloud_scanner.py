@@ -1,9 +1,9 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 LEOALGO CLOUD SCANNER (ZERO-MT5 LINUX/GITHUB ACTIONS EDITION)
 =============================================================
 Runs the exact 7-pair Peak-WR strategy using TwelveData OHLCV feeds
-and pushes ready-to-execute trade cards to Telegram (@leoalgo_live_bot).
+and pushes clean Entry, SL, and TP1-TP4 price levels to Telegram.
 """
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Set
 
@@ -57,13 +56,13 @@ LIVE_SYMBOL_CONFIGS: Dict[str, SymbolConfig] = {
 }
 
 LIVE_PROFILES: Dict[str, Dict[str, object]] = {
-    "EURUSDm": {"engine": "CORE_DEFAULT", "max_spread_pips": 1.2, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "tp1_rr": 2.0, "tp2_rr": 2.0, "split1": 0.40, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
-    "USDCHFm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.5, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "tp1_rr": 2.0, "tp2_rr": 2.0, "split1": 0.40, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
-    "AUDJPYm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "tp1_rr": 2.0, "tp2_rr": 2.0, "split1": 0.40, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 65.0, "min_fvg_pips": 0.4, "max_fvg_pips": 18.0, "sweep_min_pips": 0.5, "sweep_max_pips": 30.0},
-    "AUDUSDm": {"engine": "C_NY_CONT_125R", "max_spread_pips": 1.6, "reversal_enabled": False, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 3, "tp1_rr": 1.25, "tp2_rr": 2.0, "split1": 0.40, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
-    "GBPJPYm": {"engine": "A_HTF_REV_50FVG", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "tp1_rr": 1.5, "tp2_rr": 3.0, "split1": 0.40, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
-    "CADJPYm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "tp1_rr": 1.25, "tp2_rr": 2.25, "split1": 0.50, "split2": 0.30, "min_stop_pips": 6.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 22.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
-    "EURCADm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "tp1_rr": 1.25, "tp2_rr": 2.25, "split1": 0.50, "split2": 0.30, "min_stop_pips": 5.0, "max_stop_pips": 70.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "EURUSDm": {"engine": "CORE_DEFAULT", "max_spread_pips": 1.2, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "USDCHFm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.5, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "AUDJPYm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 65.0, "min_fvg_pips": 0.4, "max_fvg_pips": 18.0, "sweep_min_pips": 0.5, "sweep_max_pips": 30.0},
+    "AUDUSDm": {"engine": "C_NY_CONT_125R", "max_spread_pips": 1.6, "reversal_enabled": False, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 3, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "GBPJPYm": {"engine": "A_HTF_REV_50FVG", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "CADJPYm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 6.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 22.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "EURCADm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 70.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
 }
 
 _GBPJPY_CHOOSER = make_structural_chooser(require_htf_rev=True, ce_50_entry=True)
@@ -150,7 +149,6 @@ def fetch_td_series(td_symbol: str, interval: str, outputsize: int) -> pd.DataFr
     for col in ("open", "high", "low", "close"):
         df[col] = df[col].astype(float)
     df = df.set_index("time")[["open", "high", "low", "close"]].sort_index()
-    # Drop the still-forming candle so only closed candles are evaluated
     return df.iloc[:-1]
 
 
@@ -169,12 +167,9 @@ def estimate_pip_value_usd(symbol: str, price: float, ref_prices: dict[str, floa
     contract = 100000.0
     if quote_ccy == "USD":
         return contract * pip
-    if quote_ccy == "CHF":
-        return (contract * pip) / price
-    if quote_ccy == "CAD":
+    if quote_ccy in ("CHF", "CAD"):
         return (contract * pip) / price
     if quote_ccy == "JPY":
-        # Approximate USDJPY using AUDUSD * AUDJPY when available
         usdjpy = ref_prices.get("USDJPY", 152.0)
         return (contract * pip) / usdjpy
     return 10.0
@@ -228,10 +223,6 @@ def main() -> None:
             session_end_local=float(cfg["session_end_local"]),
             adx_min=float(cfg["adx_min"]),
             min_quality=int(cfg["min_quality"]),
-            tp1_rr=float(cfg["tp1_rr"]),
-            tp2_rr=float(cfg["tp2_rr"]),
-            split1=float(cfg["split1"]),
-            split2=float(cfg["split2"]),
             min_stop_pips=float(cfg["min_stop_pips"]),
             max_stop_pips=float(cfg["max_stop_pips"]),
             min_fvg_pips=float(cfg["min_fvg_pips"]),
@@ -263,19 +254,23 @@ def main() -> None:
         entry = float(arr["c"][i])
         atr_buf = p.atr_sl_buffer_mult * float(arr["atr15"][i])
         if d == 1:
-            sl_ref = float(setup["sweep_extreme"]) - atr_buf
+            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_low"][i]) if np.isfinite(arr["sw_low"][i]) else float(arr["l"][i]))
+            sl_ref = ref - atr_buf
             sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
             sl_price = round(entry - sl_dist, digits)
-            tp1_price = round(entry + p.tp1_rr * sl_dist, digits)
-            tp2_price = round(entry + p.tp2_rr * sl_dist, digits)
-            be_price = round(entry + p.be_offset_pips * pip, digits)
+            tp1 = round(entry + 1.5 * sl_dist, digits)
+            tp2 = round(entry + 2.0 * sl_dist, digits)
+            tp3 = round(entry + 3.0 * sl_dist, digits)
+            tp4 = round(entry + 4.0 * sl_dist, digits)
         else:
-            sl_ref = float(setup["sweep_extreme"]) + atr_buf
+            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
+            sl_ref = ref + atr_buf
             sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
             sl_price = round(entry + sl_dist, digits)
-            tp1_price = round(entry - p.tp1_rr * sl_dist, digits)
-            tp2_price = round(entry - p.tp2_rr * sl_dist, digits)
-            be_price = round(entry - p.be_offset_pips * pip, digits)
+            tp1 = round(entry - 1.5 * sl_dist, digits)
+            tp2 = round(entry - 2.0 * sl_dist, digits)
+            tp3 = round(entry - 3.0 * sl_dist, digits)
+            tp4 = round(entry - 4.0 * sl_dist, digits)
 
         sl_pips = sl_dist / pip
         if sl_pips > p.max_stop_pips:
@@ -283,27 +278,28 @@ def main() -> None:
 
         pip_val = estimate_pip_value_usd(sym, entry, ref_prices)
         risk_usd = ACCOUNT_BALANCE_USD * RISK_PCT
-        lots = core.floor_volume(risk_usd / (sl_pips * pip_val), meta)
-        lots = max(lots, 0.01)
+        lots = max(core.floor_volume(risk_usd / (sl_pips * pip_val), meta), 0.01)
 
         exness_sym = sym[:-1] + ("c" if ACCOUNT_MODE == "CENT" else "m")
         side = "BUY" if d == 1 else "SELL"
         bucket = LIVE_SYMBOL_CONFIGS[sym].bucket.value.upper()
 
         card = (
-            f"<b>LEOALGO TRADE SIGNAL</b>\n"
+            f"<b>LEOALGO POSITION SIGNAL</b>\n"
             f"<b>Pair:</b> <code>{exness_sym}</code> ({bucket})\n"
             f"<b>Action:</b> <b>{side}</b> | Quality {setup['quality']}/6\n"
-            f"<b>Lots (5% Risk):</b> <code>{lots:.2f}</code> (${risk_usd:.2f})\n"
+            f"<b>Total Lots (5% Risk):</b> <code>{lots:.2f}</code> (${risk_usd:.2f})\n"
             f"<b>Entry ~:</b> <code>{entry:.{digits}f}</code>\n"
             f"<b>Stop Loss:</b> <code>{sl_price:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
-            f"<b>TP1 ({int(p.split1*100)}% + BE @{be_price:.{digits}f}):</b> <code>{tp1_price:.{digits}f}</code> ({p.tp1_rr}R)\n"
-            f"<b>TP2 ({int(p.split2*100)}%):</b> <code>{tp2_price:.{digits}f}</code> ({p.tp2_rr}R)\n"
+            f"<b>TP1 (1.5R):</b> <code>{tp1:.{digits}f}</code>\n"
+            f"<b>TP2 (2.0R):</b> <code>{tp2:.{digits}f}</code>\n"
+            f"<b>TP3 (3.0R):</b> <code>{tp3:.{digits}f}</code>\n"
+            f"<b>TP4 (4.0R):</b> <code>{tp4:.{digits}f}</code>\n"
             f"<b>Bar UTC:</b> {bar_ts}"
         )
         send_tg(card)
         state.setdefault("last_alerted", {})[sym] = bar_ts
-        print(f"Sent alert for {exness_sym} {side}")
+        print(f"Sent position signal for {exness_sym} {side}")
 
     save_state(state)
 
