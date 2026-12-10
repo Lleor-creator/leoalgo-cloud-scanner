@@ -1,4 +1,4 @@
-﻿name: LeoAlgo Peak-WR Cloud Scanner
+name: LeoAlgo Peak-WR Cloud Scanner
 
 on:
   schedule:
