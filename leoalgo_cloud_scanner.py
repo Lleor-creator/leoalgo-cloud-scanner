@@ -3,8 +3,9 @@
 LEOALGO CLOUD SCANNER (ZERO-MT5 LINUX/GITHUB ACTIONS EDITION)
 =============================================================
 - Mirrors a 5,000 USC Cent account on a 5,000 USD Standard demo (1:1 unit parity).
-- Syncs live account balance via Telegram replies (/bal 5240 or 5240) so 5% risk
-  compounds dynamically without an MT5 desktop feed.
+- Syncs live account balance via Telegram replies (/bal 5240 or 5240).
+- Supports '/test' in Telegram to send a sample 4-leg trade card immediately.
+- Sends an hourly heartbeat ping at the top of each Peak-WR hour.
 - Splits 5.0% max risk cleanly across 4 target orders (1.25% each: TP1-TP4).
 """
 from __future__ import annotations
@@ -80,21 +81,23 @@ def send_tg(text: str) -> None:
     urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=10)
 
 
-def sync_balance_from_telegram(state: dict) -> float:
-    """Reads any new '/bal <number>' or plain number sent to @leoalgo_live_bot to update compounding balance."""
+def process_telegram_commands(state: dict) -> tuple[float, bool]:
+    """Reads '/bal <number>' and '/test' replies from @leoalgo_live_bot."""
     bal = float(state.get("balance", DEFAULT_BALANCE_UNITS))
     last_update_id = int(state.get("last_tg_update_id", 0))
+    send_test_card = False
+
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        return bal
+        return bal, send_test_card
 
     try:
         params = urllib.parse.urlencode({"offset": last_update_id + 1, "timeout": 2})
         url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates?{params}"
         raw = json.loads(urllib.request.urlopen(url, timeout=10).read().decode("utf-8"))
         if not raw.get("ok"):
-            return bal
+            return bal, send_test_card
 
-        updated = False
+        updated_bal = False
         for item in raw.get("result", []):
             uid = int(item.get("update_id", 0))
             if uid > last_update_id:
@@ -103,22 +106,29 @@ def sync_balance_from_telegram(state: dict) -> float:
             if str(msg.get("chat", {}).get("id", "")) != str(TELEGRAM_CHAT_ID):
                 continue
             text = str(msg.get("text", "")).strip()
+            if text.lower() in {"/test", "test"}:
+                send_test_card = True
+                continue
             m = re.match(r"^(?:/bal(?:ance)?\s+)?([0-9]+(?:\.[0-9]+)?)$", text, flags=re.IGNORECASE)
             if m:
                 new_val = float(m.group(1))
                 if new_val > 0:
                     bal = new_val
-                    updated = True
+                    updated_bal = True
 
         state["last_tg_update_id"] = last_update_id
         state["balance"] = bal
-        if updated:
+        if updated_bal:
             unit = "USC" if ACCOUNT_MODE == "CENT" else "USD"
-            send_tg(f"<b>Balance Synced:</b> <code>{bal:,.2f} {unit}</code>\nNext 5% risk budget: <code>{bal * TOTAL_RISK_PCT:,.2f} {unit}</code> (<code>{bal * TOTAL_RISK_PCT / 4:,.2f}</code> per TP leg)")
+            send_tg(
+                f"<b>Balance Synced:</b> <code>{bal:,.2f} {unit}</code>\n"
+                f"Next 5% risk budget: <code>{bal * TOTAL_RISK_PCT:,.2f} {unit}</code> "
+                f"(<code>{bal * TOTAL_RISK_PCT / 4:,.2f}</code> per TP leg)"
+            )
     except Exception as exc:
-        print(f"Telegram balance sync warning: {exc}")
+        print(f"Telegram command sync warning: {exc}")
 
-    return bal
+    return bal, send_test_card
 
 
 def _find_pdh_pdl_raid(A, p, i, pip):
@@ -221,10 +231,55 @@ def estimate_pip_value_per_lot(symbol: str, price: float, ref_prices: dict[str, 
     return 10.0
 
 
+def format_trade_card(
+    sym: str,
+    side: str,
+    quality: int,
+    entry: float,
+    sl_price: float,
+    sl_pips: float,
+    tp1: float,
+    tp2: float,
+    tp3: float,
+    tp4: float,
+    digits: int,
+    balance_units: float,
+    pip_val: float,
+    bar_ts: str,
+    is_sample: bool = False,
+) -> str:
+    total_risk_units = balance_units * TOTAL_RISK_PCT
+    per_leg_risk_units = total_risk_units / 4.0
+    leg_lots = math.floor(((per_leg_risk_units / (sl_pips * pip_val)) + 1e-9) / 0.01) * 0.01
+    leg_lots = round(max(leg_lots, 0.01), 2)
+    combined_lots = round(leg_lots * 4.0, 2)
+    actual_total_risk = combined_lots * sl_pips * pip_val
+
+    unit = "USC" if ACCOUNT_MODE == "CENT" else "USD"
+    exness_sym = sym[:-1] + ("c" if ACCOUNT_MODE == "CENT" else "m")
+    bucket = LIVE_SYMBOL_CONFIGS[sym].bucket.value.upper()
+    header = "<b>[SAMPLE TEST] LEOALGO 4-POSITION SIGNAL</b>" if is_sample else "<b>LEOALGO 4-POSITION SIGNAL (5% MAX RISK)</b>"
+
+    return (
+        f"{header}\n"
+        f"<b>Balance:</b> <code>{balance_units:,.2f} {unit}</code>\n"
+        f"<b>Pair:</b> <code>{exness_sym}</code> ({bucket})\n"
+        f"<b>Action:</b> <b>{side}</b> | Quality {quality}/6\n"
+        f"<b>Entry ~:</b> <code>{entry:.{digits}f}</code>\n"
+        f"<b>Shared SL:</b> <code>{sl_price:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
+        f"<b>Per-Order Size:</b> <code>{leg_lots:.2f}</code> lots × 4 = <code>{combined_lots:.2f}</code> total ({actual_total_risk:,.2f} {unit} risk)\n\n"
+        f"<b>Order 1 (TP1 — 1.5R):</b> <code>{tp1:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
+        f"<b>Order 2 (TP2 — 2.0R):</b> <code>{tp2:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
+        f"<b>Order 3 (TP3 — 3.0R):</b> <code>{tp3:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
+        f"<b>Order 4 (TP4 — 4.0R):</b> <code>{tp4:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
+        f"<b>Bar UTC:</b> {bar_ts}"
+    )
+
+
 def load_state() -> dict:
     if STATE_FILE.exists():
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    return {"balance": DEFAULT_BALANCE_UNITS, "last_tg_update_id": 0, "last_alerted": {}}
+    return {"balance": DEFAULT_BALANCE_UNITS, "last_tg_update_id": 0, "last_heartbeat_hour": "", "last_alerted": {}}
 
 
 def save_state(state: dict) -> None:
@@ -233,12 +288,33 @@ def save_state(state: dict) -> None:
 
 def main() -> None:
     state = load_state()
-    balance_units = sync_balance_from_telegram(state)
-    save_state(state)
+    balance_units, send_test_card = process_telegram_commands(state)
+    unit = "USC" if ACCOUNT_MODE == "CENT" else "USD"
+
+    if send_test_card:
+        sample = format_trade_card(
+            sym="EURUSDm",
+            side="BUY",
+            quality=5,
+            entry=1.08500,
+            sl_price=1.08350,
+            sl_pips=15.0,
+            tp1=1.08725,
+            tp2=1.08800,
+            tp3=1.08950,
+            tp4=1.09100,
+            digits=5,
+            balance_units=balance_units,
+            pip_val=10.0,
+            bar_ts="SAMPLE-TEST",
+            is_sample=True,
+        )
+        send_tg(sample)
 
     now_london = pd.Timestamp.now(tz="Europe/London")
     force_scan = os.getenv("FORCE_SCAN", "0") == "1"
     if not force_scan and now_london.hour not in PEAK_WR_HOURS:
+        save_state(state)
         print(f"London hour {now_london.hour} not in PEAK_WR_HOURS {sorted(PEAK_WR_HOURS)}; balance={balance_units:.2f}; skipping.")
         return
 
@@ -259,8 +335,7 @@ def main() -> None:
     if "AUDUSD" in ref_prices and "AUDJPY" in ref_prices:
         ref_prices["USDJPY"] = ref_prices["AUDJPY"] / ref_prices["AUDUSD"]
 
-    unit = "USC" if ACCOUNT_MODE == "CENT" else "USD"
-
+    signals_sent = 0
     for sym, frames in frames_cache.items():
         _, digits, pip, _ = TD_MAP[sym]
         meta = core.Meta(symbol=sym, digits=digits, point=pip / 10.0, pip=pip)
@@ -328,38 +403,39 @@ def main() -> None:
             continue
 
         pip_val = estimate_pip_value_per_lot(sym, entry, ref_prices)
-        total_risk_units = balance_units * TOTAL_RISK_PCT
-        per_leg_risk_units = total_risk_units / 4.0
-
-        # Floor-round each of the 4 orders to 0.01 step so combined risk <= 5.0%
-        leg_lots = math.floor(((per_leg_risk_units / (sl_pips * pip_val)) + 1e-9) / 0.01) * 0.01
-        leg_lots = round(max(leg_lots, 0.01), 2)
-        combined_lots = round(leg_lots * 4.0, 2)
-        actual_total_risk = combined_lots * sl_pips * pip_val
-
-        exness_sym = sym[:-1] + ("c" if ACCOUNT_MODE == "CENT" else "m")
         side = "BUY" if d == 1 else "SELL"
-        bucket = LIVE_SYMBOL_CONFIGS[sym].bucket.value.upper()
-
-        card = (
-            f"<b>LEOALGO 4-POSITION SIGNAL (5% MAX RISK)</b>\n"
-            f"<b>Balance:</b> <code>{balance_units:,.2f} {unit}</code>\n"
-            f"<b>Pair:</b> <code>{exness_sym}</code> ({bucket})\n"
-            f"<b>Action:</b> <b>{side}</b> | Quality {setup['quality']}/6\n"
-            f"<b>Entry ~:</b> <code>{entry:.{digits}f}</code>\n"
-            f"<b>Shared SL:</b> <code>{sl_price:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
-            f"<b>Per-Order Size:</b> <code>{leg_lots:.2f}</code> lots × 4 = <code>{combined_lots:.2f}</code> total ({actual_total_risk:,.2f} {unit} risk)\n\n"
-            f"<b>Order 1 (TP1 — 1.5R):</b> <code>{tp1:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-            f"<b>Order 2 (TP2 — 2.0R):</b> <code>{tp2:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-            f"<b>Order 3 (TP3 — 3.0R):</b> <code>{tp3:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-            f"<b>Order 4 (TP4 — 4.0R):</b> <code>{tp4:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-            f"<b>Bar UTC:</b> {bar_ts}"
+        card = format_trade_card(
+            sym=sym,
+            side=side,
+            quality=int(setup["quality"]),
+            entry=entry,
+            sl_price=sl_price,
+            sl_pips=sl_pips,
+            tp1=tp1,
+            tp2=tp2,
+            tp3=tp3,
+            tp4=tp4,
+            digits=digits,
+            balance_units=balance_units,
+            pip_val=pip_val,
+            bar_ts=bar_ts,
+            is_sample=False,
         )
         send_tg(card)
         state.setdefault("last_alerted", {})[sym] = bar_ts
-        print(f"Sent 4-leg position signal for {exness_sym} {side}")
+        signals_sent += 1
+        print(f"Sent 4-leg position signal for {sym} {side}")
+
+    hour_key = now_london.strftime("%Y-%m-%d-%H")
+    if force_scan or state.get("last_heartbeat_hour") != hour_key:
+        state["last_heartbeat_hour"] = hour_key
+        send_tg(
+            f"<b>LeoAlgo Heartbeat ({now_london.strftime('%H:%M')} London)</b>\n"
+            f"Scanned all 7 pairs cleanly | Balance: <code>{balance_units:,.2f} {unit}</code> | Setups triggered: <code>{signals_sent}</code>"
+        )
 
     save_state(state)
+    print(f"Scan finished cleanly. Signals sent: {signals_sent}")
 
 
 if __name__ == "__main__":
