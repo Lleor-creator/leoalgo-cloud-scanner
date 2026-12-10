@@ -1,0 +1,33 @@
+﻿name: LeoAlgo Peak-WR Cloud Scanner
+
+on:
+  schedule:
+    - cron: "*/5 6-20 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas tzdata
+      - name: Run LeoAlgo Cloud Scanner
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACCOUNT_BALANCE_USD: "100.0"
+          ACCOUNT_MODE: "STANDARD"
+        run: python leoalgo_cloud_scanner.py
+      - name: Persist Alert State
+        run: |
+          git config user.name "leoalgo-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add cloud_state.json
+          git diff --staged --quiet || (git commit -m "chore: update alert state" && git push)

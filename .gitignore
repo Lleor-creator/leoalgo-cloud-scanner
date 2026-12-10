@@ -1,0 +1,7 @@
+﻿__pycache__/
+*.pyc
+.venv/
+bt_cache/
+bt_output_v4/
+leoalgo_live.log
+leoalgo_state.json
