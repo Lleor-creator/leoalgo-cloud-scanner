@@ -3,11 +3,13 @@
 LEOALGO CLOUD SCANNER (ZERO-MT5 LINUX/GITHUB ACTIONS EDITION)
 =============================================================
 Runs the exact 7-pair Peak-WR strategy using TwelveData OHLCV feeds
-and pushes clean Entry, SL, and TP1-TP4 price levels to Telegram.
+and pushes clean Entry, SL, and TP1-TP4 price levels under a strict
+5% total risk cap (1.25% per TP leg) to Telegram.
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.parse
@@ -24,7 +26,7 @@ from edge_lab import make_structural_chooser
 from symbol_configs import CorrelationBucket, SymbolConfig
 
 PEAK_WR_HOURS: Set[int] = {7, 8, 11, 12, 14, 16, 19}
-RISK_PCT: float = 0.05
+TOTAL_RISK_PCT: float = 0.05  # 5.0% max total risk across all 4 TP legs (1.25% each)
 
 TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "9277857411:AAGUdusfLB12hdpXm-YzlQ2fmAd0_J3Ic48")
 TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "7943499721")
@@ -277,32 +279,22 @@ def main() -> None:
             continue
 
         pip_val = estimate_pip_value_usd(sym, entry, ref_prices)
-        risk_usd = ACCOUNT_BALANCE_USD * RISK_PCT
-        lots = max(core.floor_volume(risk_usd / (sl_pips * pip_val), meta), 0.01)
+        total_risk_usd = ACCOUNT_BALANCE_USD * TOTAL_RISK_PCT
+        per_leg_risk_usd = total_risk_usd / 4.0
+
+        # Floor-round each of the 4 orders to 0.01 step so combined risk <= 5.0%
+        leg_lots = math.floor(((per_leg_risk_usd / (sl_pips * pip_val)) + 1e-9) / 0.01) * 0.01
+        leg_lots = round(max(leg_lots, 0.01), 2)
+        combined_lots = round(leg_lots * 4.0, 2)
+        actual_total_risk_usd = combined_lots * sl_pips * pip_val
 
         exness_sym = sym[:-1] + ("c" if ACCOUNT_MODE == "CENT" else "m")
         side = "BUY" if d == 1 else "SELL"
         bucket = LIVE_SYMBOL_CONFIGS[sym].bucket.value.upper()
 
         card = (
-            f"<b>LEOALGO POSITION SIGNAL</b>\n"
+            f"<b>LEOALGO 4-POSITION SIGNAL (5% MAX RISK)</b>\n"
             f"<b>Pair:</b> <code>{exness_sym}</code> ({bucket})\n"
             f"<b>Action:</b> <b>{side}</b> | Quality {setup['quality']}/6\n"
-            f"<b>Total Lots (5% Risk):</b> <code>{lots:.2f}</code> (${risk_usd:.2f})\n"
             f"<b>Entry ~:</b> <code>{entry:.{digits}f}</code>\n"
-            f"<b>Stop Loss:</b> <code>{sl_price:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
-            f"<b>TP1 (1.5R):</b> <code>{tp1:.{digits}f}</code>\n"
-            f"<b>TP2 (2.0R):</b> <code>{tp2:.{digits}f}</code>\n"
-            f"<b>TP3 (3.0R):</b> <code>{tp3:.{digits}f}</code>\n"
-            f"<b>TP4 (4.0R):</b> <code>{tp4:.{digits}f}</code>\n"
-            f"<b>Bar UTC:</b> {bar_ts}"
-        )
-        send_tg(card)
-        state.setdefault("last_alerted", {})[sym] = bar_ts
-        print(f"Sent position signal for {exness_sym} {side}")
-
-    save_state(state)
-
-
-if __name__ == "__main__":
-    main()
+            f"
