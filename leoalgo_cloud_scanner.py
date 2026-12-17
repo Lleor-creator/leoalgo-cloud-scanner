@@ -33,7 +33,7 @@ from symbol_configs import CorrelationBucket, SymbolConfig
 PEAK_WR_HOURS: Set[int] = {7, 8, 11, 12, 14, 16, 19}
 TOTAL_RISK_PCT: float = 0.05  # 5.0% max total risk across all 4 TP legs (1.25% each)
 
-TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "9277857411:AAGUdusfLB12hdpXm-YzlQ2fmAd0_J3Ic48")
+TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "7943499721")
 TWELVEDATA_API_KEY: str = os.getenv("TWELVEDATA_API_KEY", "YOUR_TWELVEDATA_KEY")
 DEFAULT_BALANCE_UNITS: float = float(os.getenv("ACCOUNT_BALANCE_USD", "5000.0"))
