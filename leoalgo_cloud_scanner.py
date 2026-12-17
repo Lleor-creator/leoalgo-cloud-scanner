@@ -7,6 +7,7 @@ LEOALGO CLOUD SCANNER (ZERO-MT5 LINUX/GITHUB ACTIONS EDITION)
 - Supports '/test' in Telegram to send a sample 4-leg trade card immediately.
 - Sends an hourly heartbeat ping at the top of each Peak-WR hour.
 - Splits 5.0% max risk cleanly across 4 target orders (1.25% each: TP1-TP4).
+- Writes latest live signal to signal.json for MT5 WebRequest polling.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Set
 
@@ -39,6 +41,7 @@ ACCOUNT_MODE: str = os.getenv("ACCOUNT_MODE", "STANDARD").upper()  # STANDARD (m
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "cloud_state.json"
+SIGNAL_FILE = BASE_DIR / "signal.json"
 
 TD_MAP = {
     "EURUSDm": ("EUR/USD", 5, 0.0001, "USD"),
@@ -71,6 +74,34 @@ LIVE_PROFILES: Dict[str, Dict[str, object]] = {
 }
 
 _GBPJPY_CHOOSER = make_structural_chooser(require_htf_rev=True, ce_50_entry=True)
+
+
+def write_signal_json(
+    sym: str,
+    side: str,
+    sl_price: float,
+    leg_lots: float,
+    tp1: float,
+    tp2: float,
+    tp3: float,
+    tp4: float,
+    bar_ts: str,
+) -> None:
+    """Writes the latest live 4-position signal to signal.json for MT5 WebRequest polling."""
+    exness_sym = sym[:-1] + ("c" if ACCOUNT_MODE == "CENT" else "m")
+    payload = {
+        "symbol": exness_sym,
+        "action": side.upper(),
+        "sl": float(sl_price),
+        "lot": float(leg_lots),
+        "tp1": float(tp1),
+        "tp2": float(tp2),
+        "tp3": float(tp3),
+        "tp4": float(tp4),
+        "bar_utc": str(bar_ts),
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    SIGNAL_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
 def send_tg(text: str) -> None:
@@ -247,7 +278,7 @@ def format_trade_card(
     pip_val: float,
     bar_ts: str,
     is_sample: bool = False,
-) -> str:
+) -> tuple[str, float]:
     total_risk_units = balance_units * TOTAL_RISK_PCT
     per_leg_risk_units = total_risk_units / 4.0
     leg_lots = math.floor(((per_leg_risk_units / (sl_pips * pip_val)) + 1e-9) / 0.01) * 0.01
@@ -260,7 +291,7 @@ def format_trade_card(
     bucket = LIVE_SYMBOL_CONFIGS[sym].bucket.value.upper()
     header = "<b>[SAMPLE TEST] LEOALGO 4-POSITION SIGNAL</b>" if is_sample else "<b>LEOALGO 4-POSITION SIGNAL (5% MAX RISK)</b>"
 
-    return (
+    card = (
         f"{header}\n"
         f"<b>Balance:</b> <code>{balance_units:,.2f} {unit}</code>\n"
         f"<b>Pair:</b> <code>{exness_sym}</code> ({bucket})\n"
@@ -268,175 +299,4 @@ def format_trade_card(
         f"<b>Entry ~:</b> <code>{entry:.{digits}f}</code>\n"
         f"<b>Shared SL:</b> <code>{sl_price:.{digits}f}</code> ({sl_pips:.1f} pips)\n"
         f"<b>Per-Order Size:</b> <code>{leg_lots:.2f}</code> lots × 4 = <code>{combined_lots:.2f}</code> total ({actual_total_risk:,.2f} {unit} risk)\n\n"
-        f"<b>Order 1 (TP1 — 1.5R):</b> <code>{tp1:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-        f"<b>Order 2 (TP2 — 2.0R):</b> <code>{tp2:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-        f"<b>Order 3 (TP3 — 3.0R):</b> <code>{tp3:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-        f"<b>Order 4 (TP4 — 4.0R):</b> <code>{tp4:.{digits}f}</code> | <code>{leg_lots:.2f}</code> lots\n"
-        f"<b>Bar UTC:</b> {bar_ts}"
-    )
-
-
-def load_state() -> dict:
-    if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    return {"balance": DEFAULT_BALANCE_UNITS, "last_tg_update_id": 0, "last_heartbeat_hour": "", "last_alerted": {}}
-
-
-def save_state(state: dict) -> None:
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
-
-
-def main() -> None:
-    state = load_state()
-    balance_units, send_test_card = process_telegram_commands(state)
-    unit = "USC" if ACCOUNT_MODE == "CENT" else "USD"
-
-    if send_test_card:
-        sample = format_trade_card(
-            sym="EURUSDm",
-            side="BUY",
-            quality=5,
-            entry=1.08500,
-            sl_price=1.08350,
-            sl_pips=15.0,
-            tp1=1.08725,
-            tp2=1.08800,
-            tp3=1.08950,
-            tp4=1.09100,
-            digits=5,
-            balance_units=balance_units,
-            pip_val=10.0,
-            bar_ts="SAMPLE-TEST",
-            is_sample=True,
-        )
-        send_tg(sample)
-
-    now_london = pd.Timestamp.now(tz="Europe/London")
-    force_scan = os.getenv("FORCE_SCAN", "0") == "1"
-    if not force_scan and now_london.hour not in PEAK_WR_HOURS:
-        save_state(state)
-        print(f"London hour {now_london.hour} not in PEAK_WR_HOURS {sorted(PEAK_WR_HOURS)}; balance={balance_units:.2f}; skipping.")
-        return
-
-    if TWELVEDATA_API_KEY == "YOUR_TWELVEDATA_KEY":
-        raise RuntimeError("Set TWELVEDATA_API_KEY before running.")
-
-    ref_prices: dict[str, float] = {}
-    frames_cache: dict[str, dict[str, pd.DataFrame]] = {}
-
-    for sym in LIVE_SYMBOL_CONFIGS:
-        frames = fetch_all_frames(sym)
-        frames_cache[sym] = frames
-        if sym == "AUDUSDm":
-            ref_prices["AUDUSD"] = float(frames["M5"]["close"].iloc[-1])
-        elif sym == "AUDJPYm":
-            ref_prices["AUDJPY"] = float(frames["M5"]["close"].iloc[-1])
-
-    if "AUDUSD" in ref_prices and "AUDJPY" in ref_prices:
-        ref_prices["USDJPY"] = ref_prices["AUDJPY"] / ref_prices["AUDUSD"]
-
-    signals_sent = 0
-    for sym, frames in frames_cache.items():
-        _, digits, pip, _ = TD_MAP[sym]
-        meta = core.Meta(symbol=sym, digits=digits, point=pip / 10.0, pip=pip)
-        cfg = LIVE_PROFILES[sym]
-        p = replace(
-            core.Params(),
-            max_spread_pips=float(cfg["max_spread_pips"]),
-            reversal_enabled=bool(cfg["reversal_enabled"]),
-            continuation_enabled=bool(cfg["continuation_enabled"]),
-            session_start_local=float(cfg["session_start_local"]),
-            session_end_local=float(cfg["session_end_local"]),
-            adx_min=float(cfg["adx_min"]),
-            min_quality=int(cfg["min_quality"]),
-            min_stop_pips=float(cfg["min_stop_pips"]),
-            max_stop_pips=float(cfg["max_stop_pips"]),
-            min_fvg_pips=float(cfg["min_fvg_pips"]),
-            max_fvg_pips=float(cfg["max_fvg_pips"]),
-            sweep_min_pips=float(cfg["sweep_min_pips"]),
-            sweep_max_pips=float(cfg["sweep_max_pips"]),
-        )
-
-        A = core.build_arrays(frames, meta, test_start=frames["M5"].index[80], spread_multiplier=1.0)
-        i = A["n"] - 1
-        arr = A["arr"]
-        bar_ts = str(frames["M5"].index[-1])
-
-        if state.get("last_alerted", {}).get(sym) == bar_ts:
-            continue
-        if not arr["valid"][i]:
-            continue
-        hr = int(arr["hr_local"][i])
-        if not force_scan and hr not in PEAK_WR_HOURS:
-            continue
-        if float(arr["adx"][i]) < p.adx_min:
-            continue
-
-        chosen = choose_symbol_setup(sym, A, p, i, pip)
-        if not chosen:
-            continue
-        d, setup = chosen
-
-        entry = float(arr["c"][i])
-        atr_buf = p.atr_sl_buffer_mult * float(arr["atr15"][i])
-        if d == 1:
-            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_low"][i]) if np.isfinite(arr["sw_low"][i]) else float(arr["l"][i]))
-            sl_ref = ref - atr_buf
-            sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
-            sl_price = round(entry - sl_dist, digits)
-            tp1 = round(entry + 1.5 * sl_dist, digits)
-            tp2 = round(entry + 2.0 * sl_dist, digits)
-            tp3 = round(entry + 3.0 * sl_dist, digits)
-            tp4 = round(entry + 4.0 * sl_dist, digits)
-        else:
-            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
-            sl_ref = ref + atr_buf
-            sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
-            sl_price = round(entry + sl_dist, digits)
-            tp1 = round(entry - 1.5 * sl_dist, digits)
-            tp2 = round(entry - 2.0 * sl_dist, digits)
-            tp3 = round(entry - 3.0 * sl_dist, digits)
-            tp4 = round(entry - 4.0 * sl_dist, digits)
-
-        sl_pips = sl_dist / pip
-        if sl_pips > p.max_stop_pips:
-            continue
-
-        pip_val = estimate_pip_value_per_lot(sym, entry, ref_prices)
-        side = "BUY" if d == 1 else "SELL"
-        card = format_trade_card(
-            sym=sym,
-            side=side,
-            quality=int(setup["quality"]),
-            entry=entry,
-            sl_price=sl_price,
-            sl_pips=sl_pips,
-            tp1=tp1,
-            tp2=tp2,
-            tp3=tp3,
-            tp4=tp4,
-            digits=digits,
-            balance_units=balance_units,
-            pip_val=pip_val,
-            bar_ts=bar_ts,
-            is_sample=False,
-        )
-        send_tg(card)
-        state.setdefault("last_alerted", {})[sym] = bar_ts
-        signals_sent += 1
-        print(f"Sent 4-leg position signal for {sym} {side}")
-
-    hour_key = now_london.strftime("%Y-%m-%d-%H")
-    if force_scan or state.get("last_heartbeat_hour") != hour_key:
-        state["last_heartbeat_hour"] = hour_key
-        send_tg(
-            f"<b>LeoAlgo Heartbeat ({now_london.strftime('%H:%M')} London)</b>\n"
-            f"Scanned all 7 pairs cleanly | Balance: <code>{balance_units:,.2f} {unit}</code> | Setups triggered: <code>{signals_sent}</code>"
-        )
-
-    save_state(state)
-    print(f"Scan finished cleanly. Signals sent: {signals_sent}")
-
-
-if __name__ == "__main__":
-    main()
+        f"<b>Order 1 (TP1 — 1.5R):</b> <code>{tp1:.{digits}f}</code> | <code>{leg_lots:.
