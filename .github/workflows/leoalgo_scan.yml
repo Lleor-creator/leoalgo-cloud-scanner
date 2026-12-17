@@ -30,6 +30,6 @@ jobs:
           if [ -f cloud_state.json ]; then
             git config user.name "leoalgo-bot"
             git config user.email "bot@users.noreply.github.com"
-            git add cloud_state.json
+            git add cloud_state.json signal.json
             git diff --staged --quiet || (git commit -m "chore: update alert state" && git push)
           fi
