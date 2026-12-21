@@ -7,6 +7,7 @@ LEOALGO CLOUD SCANNER (ZERO-MT5 LINUX/GITHUB ACTIONS EDITION)
 - Supports '/test' in Telegram to send a sample 4-leg trade card immediately.
 - Sends an hourly heartbeat ping at the top of each Peak-WR hour.
 - Splits 5.0% max risk cleanly across 4 target orders (1.25% each: TP1-TP4).
+- Scans the last 6 closed M5 candles (30-min lookback) with 0.5R max-drift check.
 - Writes latest live signal to signal.json for MT5 WebRequest polling.
 """
 from __future__ import annotations
@@ -390,84 +391,87 @@ def main() -> None:
         )
 
         A = core.build_arrays(frames, meta, test_start=frames["M5"].index[80], spread_multiplier=1.0)
-        i = A["n"] - 1
         arr = A["arr"]
-        bar_ts = str(frames["M5"].index[-1])
+        latest_idx = A["n"] - 1
+        current_price = float(arr["c"][latest_idx])
 
-        if state.get("last_alerted", {}).get(sym) == bar_ts:
-            continue
-        if not arr["valid"][i]:
-            continue
-        hr = int(arr["hr_local"][i])
-        if not force_scan and hr not in PEAK_WR_HOURS:
-            continue
-        if float(arr["adx"][i]) < p.adx_min:
-            continue
+        # Check the last 6 closed M5 candles (30 min) instead of only the newest one
+        for i in range(max(80, A["n"] - 6), A["n"]):
+            bar_ts = str(frames["M5"].index[i])
 
-        chosen = choose_symbol_setup(sym, A, p, i, pip)
-        if not chosen:
-            continue
-        d, setup = chosen
+            if state.get("last_alerted", {}).get(sym) == bar_ts:
+                continue
+            if not arr["valid"][i]:
+                continue
+            hr = int(arr["hr_local"][i])
+            if not force_scan and hr not in PEAK_WR_HOURS:
+                continue
+            if float(arr["adx"][i]) < p.adx_min:
+                continue
 
-        entry = float(arr["c"][i])
-        atr_buf = p.atr_sl_buffer_mult * float(arr["atr15"][i])
-        if d == 1:
-            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_low"][i]) if np.isfinite(arr["sw_low"][i]) else float(arr["l"][i]))
-            sl_ref = ref - atr_buf
-            sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
-            sl_price = round(entry - sl_dist, digits)
-            tp1 = round(entry + 1.5 * sl_dist, digits)
-            tp2 = round(entry + 2.0 * sl_dist, digits)
-            tp3 = round(entry + 3.0 * sl_dist, digits)
-            tp4 = round(entry + 4.0 * sl_dist, digits)
-        else:
-            ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
-            sl_ref = ref + atr_buf
-            sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
-            sl_price = round(entry + sl_dist, digits)
-            tp1 = round(entry - 1.5 * sl_dist, digits)
-            tp2 = round(entry - 2.0 * sl_dist, digits)
-            tp3 = round(entry - 3.0 * sl_dist, digits)
-            tp4 = round(entry - 4.0 * sl_dist, digits)
+            chosen = choose_symbol_setup(sym, A, p, i, pip)
+            if not chosen:
+                continue
+            d, setup = chosen
 
-        sl_pips = sl_dist / pip
-        if sl_pips > p.max_stop_pips:
-            continue
+            entry = float(arr["c"][i])
+            atr_buf = p.atr_sl_buffer_mult * float(arr["atr15"][i])
+            if d == 1:
+                ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_low"][i]) if np.isfinite(arr["sw_low"][i]) else float(arr["l"][i]))
+                sl_ref = ref - atr_buf
+                sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
+                sl_price = round(entry - sl_dist, digits)
+                tp1, tp2, tp3, tp4 = [round(entry + r * sl_dist, digits) for r in (1.5, 2.0, 3.0, 4.0)]
+            else:
+                ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
+                sl_ref = ref + atr_buf
+                sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
+                sl_price = round(entry + sl_dist, digits)
+                tp1, tp2, tp3, tp4 = [round(entry - r * sl_dist, digits) for r in (1.5, 2.0, 3.0, 4.0)]
 
-        pip_val = estimate_pip_value_per_lot(sym, entry, ref_prices)
-        side = "BUY" if d == 1 else "SELL"
-        card, leg_lots = format_trade_card(
-            sym=sym,
-            side=side,
-            quality=int(setup["quality"]),
-            entry=entry,
-            sl_price=sl_price,
-            sl_pips=sl_pips,
-            tp1=tp1,
-            tp2=tp2,
-            tp3=tp3,
-            tp4=tp4,
-            digits=digits,
-            balance_units=balance_units,
-            pip_val=pip_val,
-            bar_ts=bar_ts,
-            is_sample=False,
-        )
-        send_tg(card)
-        write_signal_json(
-            sym=sym,
-            side=side,
-            sl_price=sl_price,
-            leg_lots=leg_lots,
-            tp1=tp1,
-            tp2=tp2,
-            tp3=tp3,
-            tp4=tp4,
-            bar_ts=bar_ts,
-        )
-        state.setdefault("last_alerted", {})[sym] = bar_ts
-        signals_sent += 1
-        print(f"Sent 4-leg position signal for {sym} {side} and wrote signal.json")
+            sl_pips = sl_dist / pip
+            if sl_pips > p.max_stop_pips:
+                continue
+
+            # Skip if price has already moved more than 0.5R away from the signal candle
+            if abs(current_price - entry) > (0.5 * sl_dist):
+                continue
+
+            pip_val = estimate_pip_value_per_lot(sym, entry, ref_prices)
+            side = "BUY" if d == 1 else "SELL"
+            card, leg_lots = format_trade_card(
+                sym=sym,
+                side=side,
+                quality=int(setup["quality"]),
+                entry=current_price,
+                sl_price=sl_price,
+                sl_pips=sl_pips,
+                tp1=tp1,
+                tp2=tp2,
+                tp3=tp3,
+                tp4=tp4,
+                digits=digits,
+                balance_units=balance_units,
+                pip_val=pip_val,
+                bar_ts=bar_ts,
+                is_sample=False,
+            )
+            send_tg(card)
+            write_signal_json(
+                sym=sym,
+                side=side,
+                sl_price=sl_price,
+                leg_lots=leg_lots,
+                tp1=tp1,
+                tp2=tp2,
+                tp3=tp3,
+                tp4=tp4,
+                bar_ts=bar_ts,
+            )
+            state.setdefault("last_alerted", {})[sym] = bar_ts
+            signals_sent += 1
+            print(f"Sent 4-leg position signal for {sym} {side} ({bar_ts}) and wrote signal.json")
+            break  # Only take the newest valid setup per symbol per scan
 
     hour_key = now_london.strftime("%Y-%m-%d-%H")
     if force_scan or state.get("last_heartbeat_hour") != hour_key:
