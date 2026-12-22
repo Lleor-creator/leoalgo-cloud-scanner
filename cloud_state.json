@@ -1,11 +1,11 @@
 {
-  "balance": 5090.59,
-  "last_tg_update_id": 652701968,
+  "balance": 5320.54,
+  "last_tg_update_id": 652701969,
   "last_alerted": {
     "EURUSDm": "2026-12-17 07:25:00",
     "AUDJPYm": "2026-12-22 12:20:00",
     "USDCHFm": "2026-12-17 08:00:00",
     "AUDUSDm": "2026-12-22 14:15:00"
   },
-  "last_heartbeat_hour": "2026-12-22-14"
+  "last_heartbeat_hour": "2026-12-22-16"
 }
