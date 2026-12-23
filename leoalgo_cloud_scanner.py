@@ -98,6 +98,17 @@ def compute_h1_rsi_reversion(frames: dict, hr_utc: int) -> tuple[int, dict] | No
         return (-1, {"name": "H1_RSI_REV_SELL", "quality": 4, "sweep_extreme": float("nan")})
     return None
 
+def compute_h1_atr(frames: dict, period: int = 14) -> float | None:
+    h1 = frames.get("H1")
+    if h1 is None or len(h1) < period + 2:
+        return None
+    hi = h1["high"].astype(float)
+    lo = h1["low"].astype(float)
+    cl = h1["close"].astype(float)
+    tr = pd.concat([(hi - lo), (hi - cl.shift(1)).abs(), (lo - cl.shift(1)).abs()], axis=1).max(axis=1)
+    val = float(tr.rolling(period).mean().iloc[-2])
+    return val if np.isfinite(val) and val > 0 else None
+
 RSI_REV_PAIRS = {"EURCADm", "USDCHFm", "GBPJPYm", "CADJPYm"}
 
 def write_signal_json(
@@ -442,13 +453,13 @@ def main() -> None:
             if d == 1:
                 ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_low"][i]) if np.isfinite(arr["sw_low"][i]) else float(arr["l"][i]))
                 sl_ref = ref - atr_buf
-                sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
+                h1_atr = compute_h1_atr(frames) if sym in RSI_REV_PAIRS else None; sl_dist = max(2.0 * h1_atr if h1_atr else (entry - sl_ref), p.min_stop_pips * pip)
                 sl_price = round(entry - sl_dist, digits)
                 rr_tuple = (1.0, 1.5, 2.0, 2.5) if sym in RSI_REV_PAIRS else (1.0, 2.0, 2.5, 3.0); tp1, tp2, tp3, tp4 = [round(entry + r * sl_dist, digits) for r in rr_tuple]
             else:
                 ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
                 sl_ref = ref + atr_buf
-                sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
+                h1_atr = compute_h1_atr(frames) if sym in RSI_REV_PAIRS else None; sl_dist = max(2.0 * h1_atr if h1_atr else (sl_ref - entry), p.min_stop_pips * pip)
                 sl_price = round(entry + sl_dist, digits)
                 rr_tuple = (1.0, 1.5, 2.0, 2.5) if sym in RSI_REV_PAIRS else (1.0, 2.0, 2.5, 3.0); tp1, tp2, tp3, tp4 = [round(entry - r * sl_dist, digits) for r in rr_tuple]
 
