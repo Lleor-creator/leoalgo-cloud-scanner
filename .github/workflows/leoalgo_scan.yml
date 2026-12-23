@@ -1,8 +1,6 @@
 name: LeoAlgo Peak-WR Cloud Scanner
 
 on:
-  schedule:
-    - cron: "*/5 6-20 * * 1-5"
   workflow_dispatch:
 
 permissions:
