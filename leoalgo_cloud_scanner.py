@@ -66,16 +66,39 @@ LIVE_SYMBOL_CONFIGS: Dict[str, SymbolConfig] = {
 
 LIVE_PROFILES: Dict[str, Dict[str, object]] = {
     "EURUSDm": {"engine": "CORE_DEFAULT", "max_spread_pips": 1.2, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
-    "USDCHFm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.5, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "USDCHFm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.5, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
     "AUDJPYm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 65.0, "min_fvg_pips": 0.4, "max_fvg_pips": 18.0, "sweep_min_pips": 0.5, "sweep_max_pips": 30.0},
     "AUDUSDm": {"engine": "C_NY_CONT_125R", "max_spread_pips": 1.6, "reversal_enabled": False, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 22.0, "min_quality": 3, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
-    "GBPJPYm": {"engine": "A_HTF_REV_50FVG", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
-    "CADJPYm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 6.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 22.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "GBPJPYm": {"engine": "A_HTF_REV_50FVG", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "CADJPYm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 6.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 22.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
     "EURCADm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 70.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
 }
 
 _GBPJPY_CHOOSER = make_structural_chooser(require_htf_rev=True, ce_50_entry=True)
 
+
+def compute_h1_rsi_reversion(frames: dict, hr_utc: int) -> tuple[int, dict] | None:
+    """Proven NY-session (12-20 UTC) H1 RSI(14) mean-reversion signal."""
+    if hr_utc < 12 or hr_utc >= 20:
+        return None
+    h1 = frames.get("H1")
+    if h1 is None or len(h1) < 20:
+        return None
+    close = h1["close"].astype(float)
+    delta = close.diff()
+    gain = delta.clip(lower=0.0).rolling(14).mean()
+    loss = (-delta.clip(upper=0.0)).rolling(14).mean()
+    rs = gain / loss.replace(0.0, np.nan)
+    rsi = float((100.0 - (100.0 / (1.0 + rs))).iloc[-2])  # last closed H1 candle
+    if np.isnan(rsi):
+        return None
+    if rsi < 30.0:
+        return (1, {"name": "H1_RSI_REV_BUY", "quality": 4, "sweep_extreme": float("nan")})
+    if rsi > 70.0:
+        return (-1, {"name": "H1_RSI_REV_SELL", "quality": 4, "sweep_extreme": float("nan")})
+    return None
+
+RSI_REV_PAIRS = {"EURCADm", "USDCHFm", "GBPJPYm", "CADJPYm"}
 
 def write_signal_json(
     sym: str,
@@ -409,7 +432,7 @@ def main() -> None:
             if float(arr["adx"][i]) < p.adx_min:
                 continue
 
-            chosen = choose_symbol_setup(sym, A, p, i, pip)
+            chosen = compute_h1_rsi_reversion(frames, frames["M5"].index[i].hour) if sym in RSI_REV_PAIRS else choose_symbol_setup(sym, A, p, i, pip)
             if not chosen:
                 continue
             d, setup = chosen
@@ -421,13 +444,13 @@ def main() -> None:
                 sl_ref = ref - atr_buf
                 sl_dist = max(entry - sl_ref, p.min_stop_pips * pip)
                 sl_price = round(entry - sl_dist, digits)
-                tp1, tp2, tp3, tp4 = [round(entry + r * sl_dist, digits) for r in (1.5, 2.0, 3.0, 4.0)]
+                rr_tuple = (1.0, 1.5, 2.0, 2.5) if sym in RSI_REV_PAIRS else (1.0, 2.0, 2.5, 3.0); tp1, tp2, tp3, tp4 = [round(entry + r * sl_dist, digits) for r in rr_tuple]
             else:
                 ref = float(setup["sweep_extreme"]) if np.isfinite(setup["sweep_extreme"]) else (float(arr["sw_high"][i]) if np.isfinite(arr["sw_high"][i]) else float(arr["h"][i]))
                 sl_ref = ref + atr_buf
                 sl_dist = max(sl_ref - entry, p.min_stop_pips * pip)
                 sl_price = round(entry + sl_dist, digits)
-                tp1, tp2, tp3, tp4 = [round(entry - r * sl_dist, digits) for r in (1.5, 2.0, 3.0, 4.0)]
+                rr_tuple = (1.0, 1.5, 2.0, 2.5) if sym in RSI_REV_PAIRS else (1.0, 2.0, 2.5, 3.0); tp1, tp2, tp3, tp4 = [round(entry - r * sl_dist, digits) for r in rr_tuple]
 
             sl_pips = sl_dist / pip
             if sl_pips > p.max_stop_pips:
