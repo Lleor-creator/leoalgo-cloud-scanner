@@ -55,23 +55,23 @@ TD_MAP = {
 }
 
 LIVE_SYMBOL_CONFIGS: Dict[str, SymbolConfig] = {
-    "EURUSDm": SymbolConfig("EURUSDm", CorrelationBucket.EUR_USD_CORE, min_rr=2.0, max_spread_pips=1.2, enabled=True),
-    "USDCHFm": SymbolConfig("USDCHFm", CorrelationBucket.CAD_CHF_BLOCK, min_rr=2.0, max_spread_pips=2.5, enabled=True),
-    "AUDJPYm": SymbolConfig("AUDJPYm", CorrelationBucket.JPY_CROSSES, min_rr=2.0, max_spread_pips=2.6, enabled=True),
-    "AUDUSDm": SymbolConfig("AUDUSDm", CorrelationBucket.AUD_NZD_BLOCK, min_rr=1.25, max_spread_pips=1.6, enabled=True),
+    "EURUSDm": SymbolConfig("EURUSDm", CorrelationBucket.EUR_USD_CORE, min_rr=1.0, max_spread_pips=1.2, enabled=True),
+    "USDCHFm": SymbolConfig("USDCHFm", CorrelationBucket.EUR_USD_CORE, min_rr=2.0, max_spread_pips=2.5, enabled=True),
+    "AUDJPYm": SymbolConfig("AUDJPYm", CorrelationBucket.JPY_CROSSES, min_rr=2.0, max_spread_pips=2.6, enabled=False),
+    "AUDUSDm": SymbolConfig("AUDUSDm", CorrelationBucket.AUD_NZD_BLOCK, min_rr=1.0, max_spread_pips=1.6, enabled=True),
     "GBPJPYm": SymbolConfig("GBPJPYm", CorrelationBucket.JPY_CROSSES, min_rr=1.5, max_spread_pips=2.8, enabled=True),
     "CADJPYm": SymbolConfig("CADJPYm", CorrelationBucket.JPY_CROSSES, min_rr=1.25, max_spread_pips=2.8, enabled=True),
     "EURCADm": SymbolConfig("EURCADm", CorrelationBucket.EUR_USD_CORE, min_rr=1.25, max_spread_pips=2.6, enabled=True),
 }
 
 LIVE_PROFILES: Dict[str, Dict[str, object]] = {
-    "EURUSDm": {"engine": "CORE_DEFAULT", "max_spread_pips": 1.2, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "EURUSDm": {"engine": "CORE_DEFAULT", "max_spread_pips": 1.2, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
     "USDCHFm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.5, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
     "AUDJPYm": {"engine": "CORE_DEFAULT", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": True, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 65.0, "min_fvg_pips": 0.4, "max_fvg_pips": 18.0, "sweep_min_pips": 0.5, "sweep_max_pips": 30.0},
-    "AUDUSDm": {"engine": "C_NY_CONT_125R", "max_spread_pips": 1.6, "reversal_enabled": False, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 3, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
+    "AUDUSDm": {"engine": "C_NY_CONT_125R", "max_spread_pips": 1.6, "reversal_enabled": False, "continuation_enabled": True, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 22.0, "min_quality": 3, "min_stop_pips": 5.0, "max_stop_pips": 55.0, "min_fvg_pips": 0.4, "max_fvg_pips": 15.0, "sweep_min_pips": 0.5, "sweep_max_pips": 25.0},
     "GBPJPYm": {"engine": "A_HTF_REV_50FVG", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 20.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
     "CADJPYm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.8, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 6.0, "max_stop_pips": 75.0, "min_fvg_pips": 0.4, "max_fvg_pips": 22.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
-    "EURCADm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 7.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 70.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
+    "EURCADm": {"engine": "E_PDH_PDL_RAID", "max_spread_pips": 2.6, "reversal_enabled": True, "continuation_enabled": False, "session_start_local": 12.0, "session_end_local": 20.0, "adx_min": 18.0, "min_quality": 4, "min_stop_pips": 5.0, "max_stop_pips": 70.0, "min_fvg_pips": 0.4, "max_fvg_pips": 20.0, "sweep_min_pips": 0.5, "sweep_max_pips": 35.0},
 }
 
 _GBPJPY_CHOOSER = make_structural_chooser(require_htf_rev=True, ce_50_entry=True)
