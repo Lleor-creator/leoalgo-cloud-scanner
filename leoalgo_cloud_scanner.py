@@ -435,6 +435,14 @@ def main() -> None:
 
             if state.get("last_alerted", {}).get(sym) == bar_ts:
                 continue
+            last_sent_str = state.get("last_alerted_at", {}).get(sym)
+            if last_sent_str:
+                try:
+                    last_sent_dt = pd.Timestamp(last_sent_str)
+                    if (pd.Timestamp.utcnow() - last_sent_dt).total_seconds() < 4 * 3600:
+                        continue
+                except Exception:
+                    pass
             if not arr["valid"][i]:
                 continue
             hr = int(arr["hr_local"][i])
@@ -503,6 +511,7 @@ def main() -> None:
                 bar_ts=bar_ts,
             )
             state.setdefault("last_alerted", {})[sym] = bar_ts
+            state.setdefault("last_alerted_at", {})[sym] = pd.Timestamp.utcnow().isoformat()
             signals_sent += 1
             print(f"Sent 4-leg position signal for {sym} {side} ({bar_ts}) and wrote signal.json")
             break  # Only take the newest valid setup per symbol per scan
