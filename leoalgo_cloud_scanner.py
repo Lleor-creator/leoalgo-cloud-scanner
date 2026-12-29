@@ -18,6 +18,7 @@ import os
 import re
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -262,7 +263,19 @@ def fetch_td_series(td_symbol: str, interval: str, outputsize: int) -> pd.DataFr
         "apikey": TWELVEDATA_API_KEY,
     })
     url = f"https://api.twelvedata.com/time_series?{params}"
-    raw = json.loads(urllib.request.urlopen(url, timeout=15).read().decode("utf-8"))
+    raw = None
+    for attempt in range(4):
+        try:
+            raw = json.loads(urllib.request.urlopen(url, timeout=15).read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < 3:
+                print(f"TwelveData 429 rate limit for {td_symbol} {interval}; sleeping 65s (retry {attempt + 1}/3)...")
+                time.sleep(65)
+            else:
+                raise
+    if raw is None:
+        raise RuntimeError(f"TwelveData failed after retries for {td_symbol} {interval}")
     if raw.get("status") != "ok" or "values" not in raw:
         raise RuntimeError(f"TwelveData error for {td_symbol} {interval}: {raw.get('message', raw)}")
     df = pd.DataFrame(raw["values"])
