@@ -498,7 +498,7 @@ def main() -> None:
                 bar_ts=bar_ts,
                 is_sample=False,
             )
-            # send_tg(card)  # Silenced: leoalgo_live_mt5.py sends confirmed-only fills
+            send_tg(card)
             write_signal_json(
                 sym=sym,
                 side=side,
